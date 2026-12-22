@@ -108,7 +108,17 @@ def plan(request, mode="weighted"):
                               for key, value in values.items()}
                 score = sum(c["contribution"] for c in components.values())
             else:
-                score = 0.30 * remaining/100 + 0.20 * max(0,1-leg/drone.range) + 0.15 * drone.speed/max_speed + 0.20 * max(0,1-trip/drone.range) + 0.15/(1+prior_count)
+                factors = {
+                    "battery reserve": (remaining / 100, 0.30),
+                    "short next leg": (max(0, 1 - leg / drone.range), 0.20),
+                    "speed": (drone.speed / max_speed, 0.15),
+                    "remaining range": (max(0, 1 - trip / drone.range), 0.20),
+                    "light workload": (1 / (1 + prior_count), 0.15),
+                }
+                if mode == "weighted":
+                    components = {key: {"value": value, "contribution": value * weight}
+                                  for key, (value, weight) in factors.items()}
+                score = sum(value * weight for value, weight in factors.values())
         return {"drone_id": drone.id, "sensor": drone.sensor, "feasible": not reasons, "reasons": reasons,
                 "leg_m": leg, "return_m": back, "projected_total_m": trip, "range_m": drone.range,
                 "energy_pct": energy, "remaining_pct": remaining, "workload_before": prior_count,

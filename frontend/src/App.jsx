@@ -1,4 +1,4 @@
-﻿import { useMission } from "./context/MissionContext";
+﻿import { useMission } from "./context/mission";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   Activity,
@@ -7,10 +7,10 @@ import {
   LayoutDashboard,
   Plane,
   Radar,
-  Settings2,
 } from "lucide-react";
 import { MissionProvider } from "./context/MissionContext";
-import MissionMap from "./components/MissionMap";
+import DemoGuide from "./components/DemoGuide";
+import { apiUrl } from "./api";
 import {
   MissionStats,
   MissionControls,
@@ -20,14 +20,15 @@ import {
 } from "./components/Panels";
 import MissionPlan from "./components/MissionPlan";
 import "./App.css";
+import "./Polish.css";
 const Analytics = lazy(() => import("./components/Analytics"));
+const MissionMap = lazy(() => import("./components/MissionMap"));
 const nav = [
   ["Overview", LayoutDashboard],
   ["Mission Control", Radar],
   ["Drone Fleet", Plane],
   ["Task Management", ClipboardList],
   ["Analytics", BarChart3],
-  ["Settings", Settings2],
 ];
 function Navbar() {
   const { sim } = useMission();
@@ -36,7 +37,7 @@ function Navbar() {
     let alive = true;
     const check = async () => {
       try {
-        const r = await fetch("http://127.0.0.1:8000/api/health");
+        const r = await fetch(apiUrl("health"), { signal: AbortSignal.timeout(5000) });
         const data = await r.json();
         if (alive)
           setHealth(r.ok && data.status === "ok" ? "Connected" : "Unavailable");
@@ -104,6 +105,9 @@ function Shell() {
               <button
                 key={name}
                 className={page === name ? "active" : ""}
+                aria-current={page === name ? "page" : undefined}
+                aria-label={name}
+                title={name}
                 onClick={() => setPage(name)}
               >
                 <Icon size={17} />
@@ -113,7 +117,7 @@ function Shell() {
           </nav>
           <div className="side-footer">
             <span className="dot cyan" /> SIMULATED ENVIRONMENT
-            <small>Spotlight · Phase 07</small>
+            <small>Spotlight · Phase 08</small>
           </div>
         </aside>
         <main>
@@ -127,11 +131,12 @@ function Shell() {
           </div>
           {page === "Mission Control" && (
             <>
+              <DemoGuide />
               <MissionStats />
               <MissionControls />
               <MissionPlan />
               <div className="work-grid">
-                <MissionMap />
+                <Suspense fallback={<p className="panel" role="status">Loading mission map…</p>}><MissionMap /></Suspense>
                 <DronePanel />
               </div>
               <div className="lower-grid">
@@ -171,23 +176,13 @@ function Shell() {
             <>
               <MissionStats />
               <div className="work-grid">
-                <MissionMap />
+                <Suspense fallback={<p className="panel" role="status">Loading mission map…</p>}><MissionMap /></Suspense>
                 <TaskPanel />
               </div>
             </>
           )}
           {page === "Analytics" && (
             <Suspense fallback={<p role="status">Loading analytics…</p>}><Analytics /></Suspense>
-          )}
-          {page === "Settings" && (
-            <div className="panel overview">
-              <span className="eyebrow">FUTURE PHASE</span>
-              <h2>Under development</h2>
-              <p>
-                {page} will be available in a later phase. No results are
-                calculated here yet.
-              </p>
-            </div>
           )}
         </main>
       </div>

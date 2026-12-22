@@ -1,0 +1,46 @@
+.demo-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px 26px;
+  margin-bottom: 14px;
+  border-color: #31536a;
+  background: radial-gradient(ellipse at top left, #173c4e, transparent 75%), #142338;
+}
+.demo-guide .eyebrow { display: inline-flex; gap: 7px; align-items: center; color: #84e5f6; }
+.demo-guide h2 { margin: 6px 0; }
+.demo-guide p + p, .demo-actions, .demo-step { margin-top: 6px; }
+.demo-step p { margin-top: 3px; }
+.demo-step .control-row { margin-top: 8px; }
+.demo-guide select, .mission-telemetry summary { min-height: 33px; }
+.control-row + .control-row { margin-top: 8px; }
+.control-row [aria-pressed="true"] { border-color: #22d3ee; background: #12384d; }
+.mission-telemetry { margin: 8px 0; }
+.mission-telemetry summary { cursor: pointer; padding: 7px 0; color: #c7dfed; }
+.mission-telemetry ul, .replan-review ul { margin: 6px 0 0; padding-left: 22px; }
+.mission-telemetry li + li { margin-top: 6px; }
+.plan-margin { max-width: 160px; margin: 8px 0; }
+.replan-review { margin: 10px 0; padding: 12px; border: 1px solid #34728a; border-radius: 7px; background: #102b3d; }
+.replan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 7px 0; }
+.replan-grid b { color: #d5eafa; }
+.map-panel { scroll-margin-top: 80px; }
+.map-selection { margin-top: 6px; }
+.map-canvas { touch-action: none; }
+.stats .stat span { white-space: normal; }
+button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid #67e8f9; outline-offset: 3px; }
+[role="alert"] { color: #fca5a5; }
+@media (max-width: 720px) {
+  .demo-guide { grid-template-columns: 1fr; gap: 10px; }
+  .task-layout { grid-template-columns: 1fr; }
+  .task-editor { border: 0; border-top: 1px solid #2c4359; padding: 12px 0 0; }
+  .shell { display: block; }
+  .sidebar { width: auto; padding: 5px 8px; border-right: 0; border-bottom: 1px solid #26364a; }
+  .sidebar nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  main { padding: 12px; }
+  .panel { padding: 12px; }
+  .page-heading { gap: 8px; align-items: start; }
+  .page-heading .badge { white-space: nowrap; }
+  .top-status { gap: 9px; }
+  .top-status div:nth-child(3) { display: none; }
+  .topbar { gap: 10px; }
+  .map-tools button { min-width: 30px; }
+}

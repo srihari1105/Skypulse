@@ -11,7 +11,7 @@ import {
   ShieldAlert,
   Trash2,
 } from "lucide-react";
-import { useMission } from "../context/MissionContext";
+import { useMission } from "../context/mission";
 import { SENSORS } from "../data/initial";
 export function MissionStats() {
   const m = useMission();
@@ -64,17 +64,17 @@ export function MissionControls() {
         <span>{s?.status || "stopped"}</span>
       </div>
       <div className="control-row">
-        <button disabled={!m.plan || !!s} onClick={m.startMission}>
+        <button className="accent-btn" disabled={!m.plan || !!s} onClick={m.startMission}>
           Start Mission
         </button>
         <button disabled={s?.status !== "running"} onClick={m.pauseMission}>
           Pause Mission
         </button>
-        <button disabled={s?.status !== "paused" || s.safetyStop} onClick={m.resumeMission}>
+        <button disabled={s?.status !== "paused" || s.safetyStop || s.demoCheckpoint} onClick={m.resumeMission}>
           Resume Mission
         </button>
         <button onClick={m.resetMission}>Reset Mission</button>
-        {s && ["blocked", "incomplete", "paused"].includes(s.status) &&
+        {s && !s.demoCheckpoint && ["blocked", "incomplete", "paused"].includes(s.status) &&
           <button onClick={m.retryPlan}>Replan unfinished tasks</button>}
         <label>
           Simulation speed{" "}
@@ -91,6 +91,7 @@ export function MissionControls() {
         </label>
       </div>
       {(m.simError || s?.alert) && <p role="alert">{m.simError || s.alert}</p>}
+      {s?.status === "replanning" && <p role="status">Replanning from live positions. The simulation clock is paused.</p>}
       {s && (
         <div>
           <p>
@@ -103,6 +104,7 @@ export function MissionControls() {
           </p>
           {s.replanCount > 0 && <p>Replans: {s.replanCount} · Last replan: {s.replanMs.toFixed(1)} ms total
             {" "}({s.plan.runtime_ms.toFixed(1)} ms planner)</p>}
+          <details className="mission-telemetry"><summary>Live drone telemetry</summary>
           {s.drones.map((x) => (
             <p key={x.id}>
               <b>
@@ -117,7 +119,8 @@ export function MissionControls() {
               {m.plan && x.launchAt > s.time && <> | {x.airborne ? "Hold remaining:" : "Departure in"} {(x.launchAt - s.time).toFixed(1)} s</>}
             </p>
           ))}
-          <h3>Simulation events</h3>
+          </details>
+          <details className="mission-telemetry"><summary>Simulation events</summary>
           <div className="log">
             {s.events
               .slice(-30)
@@ -126,20 +129,23 @@ export function MissionControls() {
                 <div key={i}>{event}</div>
               ))}
           </div>
+          </details>
         </div>
       )}
       <div className="control-row">
-        <button onClick={() => m.setMode("task")}>Add Task</button>
-        <button onClick={() => m.setMode("emergency")}>Add Emergency</button>
-        <button onClick={() => m.setMode("zone")}>Add No-Fly Zone</button>
+        <button aria-pressed={m.mode === "task"} title="Select a map point for a normal RGB inspection" onClick={() => m.setMode("task")}>Add Task</button>
+        <button aria-pressed={m.mode === "emergency"} title="Select a map point for an urgent RGB inspection" onClick={() => m.setMode("emergency")}>Add Emergency</button>
+        <button aria-pressed={m.mode === "zone"} title="Drag a rectangle on the map to restrict airspace" onClick={() => m.setMode("zone")}>Add No-Fly Zone</button>
         <button
+          title={d ? `Subtract 10 battery points from ${d.id}` : "Select a drone first"}
+          disabled={!d || d.battery <= 0 || d.status === "Failed"}
           onClick={() =>
             d && m.updateDrone(d.id, { battery: Math.max(0, d.battery - 10) })
           }
         >
           Reduce Drone Battery
         </button>
-        <button disabled={!d || d.status === "Failed"} onClick={() => m.updateDrone(d.id, { status: "Failed" })}>
+        <button title={d ? `Stop ${d.id} and reassign its unfinished work` : "Select a drone first"} disabled={!d || d.status === "Failed"} onClick={() => m.updateDrone(d.id, { status: "Failed" })}>
           Simulate Drone Failure
         </button>
         <button onClick={m.reset}>Reset Configuration</button>

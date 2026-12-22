@@ -1,4 +1,4 @@
-import { applyReplan, disruptionReasons, fetchRoutes, requestReplan, routeRequest } from "../replanning.js";
+import { applyDisruption, applyReplan, disruptionReasons, fetchRoutes, requestReplan, routeRequest } from "../replanning.js";
 import { createSimulation, remainingBattery, step } from "../simulation.js";
 import { MAX_TICKS, TICK_SECONDS } from "./scenarios.js";
 
@@ -15,20 +15,6 @@ export function normalizeWeights(weights) {
   if (!values.every((value) => Number.isFinite(value) && value >= 0 && value <= 100) || !total)
     throw Error("Enter weights from 0 to 100, with at least one above zero.");
   return { time: weights.time / total, energy: weights.energy / total, priority: weights.priority / total };
-}
-
-function disrupt(config, change) {
-  const { task, zone, batteryDrop, failure } = change;
-  return {
-    ...config,
-    tasks: task ? [...config.tasks, task] : config.tasks,
-    zones: zone ? [...config.zones, zone] : config.zones,
-    drones: config.drones.map((drone) => ({
-      ...drone,
-      battery: batteryDrop?.id === drone.id ? Math.max(0, drone.battery - batteryDrop.points) : drone.battery,
-      status: failure === drone.id ? "Failed" : drone.status,
-    })),
-  };
 }
 
 function estimate(plan) {
@@ -107,7 +93,7 @@ async function evaluate(scenario, mode, settings, weights, signal, planner) {
     const next = scenario.disruptions[applied];
     if (sim.status === "paused" || sim.status === "blocked") break;
     if (next?.tick === tick) {
-      const updated = disrupt(config, next);
+      const updated = applyDisruption(config, next);
       const reasons = disruptionReasons(config, updated);
       const frozen = requestReplan(sim, reasons);
       const payload = routeRequest(updated, mode, frozen, modeWeights);

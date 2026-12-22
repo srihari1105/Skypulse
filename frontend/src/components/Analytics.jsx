@@ -5,6 +5,7 @@ import {
 import { Activity, BarChart3, Clock3, Download, Play, RotateCcw, Target, Zap } from "lucide-react";
 import { comparisonCsv, measuredFields, runComparison } from "../analytics/comparison.js";
 import { DEFAULT_WEIGHTS, scenarios, TICK_SECONDS } from "../analytics/scenarios.js";
+import { requestError } from "../api.js";
 import "./Analytics.css";
 
 const colors = { weighted: "#22d3ee", baseline: "#a78bfa", time: "#38bdf8", energy: "#34d399", priority: "#a78bfa" };
@@ -234,7 +235,7 @@ export default function Analytics() {
       const result = await runComparison(scenario, weights, signal);
       if (current.current === controller && !controller.signal.aborted) setReport(result);
     } catch (failure) {
-      if (current.current === controller && !controller.signal.aborted) setError(failure.message);
+      if (current.current === controller && !controller.signal.aborted) setError(requestError(failure));
     } finally {
       if (current.current === controller) {
         current.current = null;

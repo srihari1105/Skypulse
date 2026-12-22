@@ -1,6 +1,33 @@
 # SkyPulse development handover
 
-**Current checkpoint: Phase 7 — Performance Analytics and Baseline Comparison.** SkyPulse is an in-memory, fictional drone mission simulator. The [development report](SkyPulse-Development-Documentation.docx) preserves earlier phases and contains the Phase 7 charts and screenshots.
+**Current checkpoint: Phase 8 — final testing, product polish and demo preparation.** SkyPulse is an in-memory, fictional drone mission simulator. The [development report](SkyPulse-Development-Documentation.docx) preserves earlier phases and includes final screenshots.
+
+## Phase 8 — Final verification
+
+Mission Control has four guided fixtures, a timed checkpoint, and a before/after panel for proposed routes and unfinished assignments. The guide and manual controls use the same FastAPI planner, A* router, mission state, and time-aware separation scheduler as ordinary runs. The original Phase 7 fixtures and their measured outcomes were checked for regressions.
+
+The React frontend loads the map and analytics in separate chunks. The map fits the viewport, supports pointer/touch input, and distinguishes selected aircraft, completed inspections and simulated failures. Candidate decisions show sensors, remaining battery, route distances and weighted contributions; failure or restriction details also appear in the mission log.
+
+| Guided fixture | Task outcome | Elapsed simulated | Energy used (fleet pp) | Distance | Conflicts resolved/detected |
+| --- | --- | --- | --- | --- | --- |
+| Normal flood | 6/6; four returns | 127.7 s | 65.57 | 3,102.50 m | 6/6 |
+| Emergency | 7/7; four returns | 80.3 s | 70.21 | 3,193.09 m | 9/9 |
+| Blocked corridor | 5/6; F-02 unassigned; four returns | 79.2 s | 65.82 | 3,315.93 m | 7/7 |
+| Drone failure | 6/6; three returns; D-01 stopped | 116.0 s | 61.73 | 2,927.22 m | 7/7 |
+
+All four had zero rolled-back safety ticks. The normal run returned every drone to `(100, 500)` with at least 68.01% battery. A local live run measured the three scripted replan requests at approximately **20.4, 24.0 and 22.2 ms end to end** (respectively **14.6, 18.1 and 15.6 ms** planner time); these are not public latency measurements. The emergency increased assignment from 6 to 7 at the same 8.0 s clock; estimated remaining distance went from **2,862.50 m** to **2,953.09 m**.
+
+- **23 backend unit, 15 frontend unit, 6 live HTTP/simulator tests passed.** Oxlint passed with zero warnings. Production build passed without a chunk-size warning: main **268.97 kB**, map **335.37 kB**, analytics **480.37 kB**, before gzip.
+- Headless Chrome verified all four guided outcomes, stable checkpoint clock, manual map emergency and zone placement, battery and priority replans, analytics downloads, and a 390 px responsive viewport. No console errors or warnings were reported in that run.
+- [Final flood map](phase8-flood-demo.jpg) · [Guided replan](phase8-guided-replan.jpg) · [4-minute demo and viva](DEMO-GUIDE.md) · [IGNITE 2026 compliance](IGNITE-2026-COMPLIANCE.md).
+
+### Public release
+
+GitHub `origin/main` is linked to [the existing Vercel frontend](https://skypulse-frontend-theta.vercel.app). No deployment workflow or hosting files were changed. The previously deployed frontend called localhost; no existing public backend URL was discoverable from the repository or GitHub deployment metadata. The application now accepts `VITE_API_URL` (or `VITE_API_BASE_URL`) and otherwise uses same-origin `/api` on public hosts. If the existing backend runs separately, its real public URL and Vercel origin must be available to the existing deployment through its API URL and `CORS_ORIGINS` settings. Local browser results do not prove public connectivity.
+
+Remaining limitations: in-memory sessions, simplified 2D energy and emergency stops, conservative route cells, bounded collision scheduling, and nondeterministic API timing. Public backend connectivity and submission are separate from the verified local release.
+
+## Phase 7 record
 
 ## Phase 7 — Run the comparison
 

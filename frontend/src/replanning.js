@@ -1,4 +1,5 @@
-import { INSPECTION_SECONDS, RESERVE, applyPlan, remainingBattery } from "./simulation.js";
+import { INSPECTION_SECONDS, RESERVE, applyPlan, remainingBattery, remainingDistance } from "./simulation.js";
+import { apiUrl } from "./api.js";
 
 export function routeRequest({ drones, tasks, zones, obstacles, margin }, mode, sim, weights) {
   const fleet = drones.map(({ id, x, y, speed, range, sensor, status, battery }) => {
@@ -33,12 +34,40 @@ export function applyReplan(sim, plan, config, payload, signature, startedAt) {
   const result = applyPlan(sim, plan, drones, payload.tasks, [...obstacles, ...zones], margin, signature);
   const elapsed = performance.now() - startedAt;
   const count = (sim.replanCount ?? 0) + 1;
+  const before = new Map(sim.plan?.decisions?.map(({ task_id, drone_id }) => [task_id, drone_id]));
+  const changes = plan.decisions.filter(({ task_id, drone_id }) => !before.has(task_id) || before.get(task_id) !== drone_id)
+    .map(({ task_id, drone_id }) => ({
+      task: task_id, from: before.has(task_id) ? before.get(task_id) ?? "Unassigned" : "New task",
+      to: drone_id ?? "Unassigned",
+    }));
+  const totalDistance = (state) => state.drones.reduce((sum, drone) =>
+    sum + (drone.points?.length ? remainingDistance(drone) : 0), 0);
   const summary = `${sim.time.toFixed(1)}s Replan #${count} (${sim.request.reasons.join("; ")}): ` +
     `${plan.decisions.filter((decision) => decision.drone_id).length}/${payload.tasks.length} unfinished tasks assigned; ` +
     `${elapsed.toFixed(1)} ms total (${plan.runtime_ms.toFixed(1)} ms planner)`;
   return {
     ...result, replanCount: count, replanMs: elapsed,
+    replanReview: {
+      reasons: sim.request.reasons, changes,
+      assignedBefore: payload.tasks.filter(({ id }) => before.get(id)).length,
+      assignedAfter: plan.decisions.filter(({ drone_id }) => drone_id).length,
+      distanceBefore: totalDistance(sim),
+      distanceAfter: result.status === "blocked" ? null : totalDistance(result),
+    },
     events: [...sim.events, summary, ...result.events.slice(sim.events.length)],
+  };
+}
+
+export function applyDisruption(config, { task, zone, batteryDrop, failure }) {
+  return {
+    ...config,
+    tasks: task && !config.tasks.some(({ id }) => id === task.id) ? [...config.tasks, task] : config.tasks,
+    zones: zone && !config.zones.some(({ id }) => id === zone.id) ? [...config.zones, zone] : config.zones,
+    drones: config.drones.map((drone) => ({
+      ...drone,
+      battery: batteryDrop?.id === drone.id ? Math.max(0, drone.battery - batteryDrop.points) : drone.battery,
+      status: failure === drone.id ? "Failed" : drone.status,
+    })),
   };
 }
 
@@ -62,7 +91,7 @@ export function disruptionReasons(previous, current) {
 }
 
 export async function fetchRoutes(payload, signal) {
-  const response = await fetch("http://127.0.0.1:8000/api/plan/routes", {
+  const response = await fetch(apiUrl("plan/routes"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
