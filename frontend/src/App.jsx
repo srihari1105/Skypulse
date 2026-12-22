@@ -66,7 +66,7 @@ function Navbar() {
           <small>MISSION STATUS</small>
           <b>
             <i className="dot amber" />
-            Configuration
+            {sim?.status ?? "Configuration"}
           </b>
         </div>
         <div>
@@ -83,9 +83,9 @@ function Navbar() {
           <b>Simulation</b>
         </div>
         <div>
-                      <small>SIM CLOCK · {sim?.status ?? "stopped"}</small>
-                                  <b className="mono">{(sim?.time ?? 0).toFixed(1)}s</b>
-                                  </div>
+          <small>SIM CLOCK</small>
+          <b className="mono">{(sim?.time ?? 0).toFixed(1)}s</b>
+        </div>
       </div>
     </header>
   );
@@ -112,7 +112,7 @@ function Shell() {
           </nav>
           <div className="side-footer">
             <span className="dot cyan" /> SIMULATED ENVIRONMENT
-            <small>Spotlight Â· Phase 02</small>
+            <small>Spotlight · Phase 06</small>
           </div>
         </aside>
         <main>
@@ -147,14 +147,14 @@ function Shell() {
                 <h2>Build a response scenario</h2>
                 <p>
                   Configure aircraft, inspection locations and restricted
-                  airspace in the fictional environment. Mission execution and
-                  routing await the planning engine.
+                  airspace in the fictional environment. Generate and run a
+                  mission to see how it adapts to disruptions.
                 </p>
                 <button
                   className="accent-btn"
                   onClick={() => setPage("Mission Control")}
                 >
-                  Open Mission Control â†’
+                  Open Mission Control →
                 </button>
               </div>
               <DecisionLog />

@@ -1,7 +1,9 @@
+import { reserveRoutes, tracesConflict } from "./separation.js";
+
 // Deterministic in-memory simulator; metres, seconds and battery percent.
 export const INSPECTION_SECONDS = 30,
-  RESERVE = 15,
-  SEPARATION = 30;
+  RESERVE = 15;
+export { SEPARATION } from "./separation.js";
 const EPS = 1e-7,
   BASE = { x: 100, y: 500 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -38,37 +40,31 @@ export function remainingDistance(d) {
     pathLength(d.points.slice(d.index + 1))
   );
 }
-function sweptDistance(a, b, c, d) {
-  const x = a.x - c.x,
-    y = a.y - c.y,
-    vx = b.x - a.x - (d.x - c.x),
-    vy = b.y - a.y - (d.y - c.y),
-    v = vx * vx + vy * vy,
-    t = v ? Math.max(0, Math.min(1, -(x * vx + y * vy) / v)) : 0;
-  return Math.hypot(x + t * vx, y + t * vy);
+export function remainingBattery(drone) {
+  return Math.max(0, drone.battery - (drone.energy ?? 0));
 }
-function makeDrone(drone, route, tasks, rects, margin) {
+
+function makeDrone(drone, route, tasks, rects, margin, previous) {
   const ids = route?.task_ids ?? [],
     points = route?.waypoints ?? [],
     queue = ids.map((id) => tasks.find((t) => t.id === id));
-  if (!ids.length)
-    return {
-      ...drone,
-      pos: { x: drone.x, y: drone.y },
-      points: [],
-      index: 0,
-      queue: [],
-      marks: [],
-      next: 0,
-      status: "Idle",
-      energy: 0,
-      travel: 0,
-      inspectLeft: 0,
-    };
+  const pos = previous?.pos ?? { x: drone.x, y: drone.y };
+  const airborne = previous?.airborne ?? false;
+  const state = {
+    ...drone, pos, airborne, points: [], queue: [], marks: [], index: 0,
+    next: 0, inspectLeft: 0, energy: previous?.energy ?? 0,
+    travel: previous?.travel ?? 0,
+    status: ["Completed", "Stranded"].includes(previous?.status) ? previous.status : "Idle",
+  };
+  if (drone.status === "Failed") return { ...state, airborne: false, status: "Failed" };
+  if (!ids.length && !airborne) return state;
+  if (!points.length && airborne && !ids.length) {
+    return { ...state, airborne: false, status: "Stranded" };
+  }
   if (
     queue.some((t) => !t) ||
     !points.length ||
-    !same(points[0], drone) ||
+    !same(points[0], pos) ||
     !same(points.at(-1), BASE) ||
     !(drone.speed > 0 && drone.range > 0)
   )
@@ -90,6 +86,7 @@ function makeDrone(drone, route, tasks, rects, margin) {
         p.y < 0 ||
         p.y > 600,
     ) ||
+    (points.length === 1 && rects.some((r) => intersects(pos, pos, r, margin))) ||
     points
       .slice(1)
       .some((p, i) => rects.some((r) => intersects(points[i], p, r, margin)))
@@ -98,22 +95,72 @@ function makeDrone(drone, route, tasks, rects, margin) {
   const equivalent =
     pathLength(points) +
     drone.speed * queue.reduce((n, t) => n + service(t), 0);
-  if (drone.battery - (100 * equivalent) / drone.range < RESERVE - EPS)
+  const energyPerSecond = (100 * drone.speed) / drone.range;
+  const spare = remainingBattery(state) - (100 * equivalent) / drone.range - RESERVE;
+  if (spare < -EPS)
     throw Error(drone.id + ": insufficient reserve");
   return {
-    ...drone,
-    pos: { ...points[0] },
-    points,
-    queue,
-    marks,
-    index: 0,
-    next: 0,
-    status: "Assigned",
-    energy: 0,
-    travel: 0,
-    inspectLeft: 0,
+    ...state, points, queue, marks,
+    status: airborne ? "Holding" : "Assigned",
+    maxDelay: airborne ? Math.max(0, spare / energyPerSecond) : Infinity,
   };
 }
+
+function routeTrace(drone) {
+  const trace = [];
+  let time = 0;
+  let task = 0;
+  function add(from, to, duration) {
+    trace.push({ from, to, start: time, end: time + duration });
+    time += duration;
+  }
+  for (const [index, point] of drone.points.entries()) {
+    while (drone.marks[task] === index) add(point, point, service(drone.queue[task++]));
+    const next = drone.points[index + 1];
+    if (next) add(point, next, distance(point, next) / drone.speed);
+  }
+  if (!trace.length) add(drone.pos, drone.pos, 0);
+  return trace;
+}
+
+export function applyPlan(sim, plan, drones, tasks, rects, margin, signature) {
+  const fleet = drones.map((drone) => makeDrone(
+    drone, plan.drones.find((route) => route.drone_id === drone.id), tasks, rects, margin,
+    sim.drones.find((current) => current.id === drone.id),
+  ));
+  const schedule = reserveRoutes(fleet.filter((drone) => drone.points.length).map((drone) => ({
+    id: drone.id, airborne: drone.airborne, maxDelay: drone.maxDelay, trace: routeTrace(drone),
+  })));
+  const events = [...sim.events];
+  const log = (message) => events.push(`${sim.time.toFixed(1)}s ${message}`);
+  if (!schedule.slots) log(`Separation unresolved: no safe slot for ${schedule.blockedDrone}`);
+  for (const pair of schedule.conflicts) {
+    if (schedule.slots) log(`Separation resolved by scheduling: ${pair}`);
+  }
+  for (const drone of fleet) {
+    const slot = schedule.slots?.find(({ id }) => id === drone.id);
+    if (slot) {
+      drone.launchAt = sim.time + slot.delay;
+      if (slot.delay) log(`${drone.id}: ${drone.airborne ? "holding" : "departure delayed"} ${slot.delay}s`);
+    }
+    if (drone.status === "Failed" || drone.status === "Stranded") {
+      const reasons = plan.drones.find((route) => route.drone_id === drone.id)?.failure_reasons;
+      log(`${drone.id}: ${drone.status}${reasons?.length ? ` (${reasons.join("; ")})` : ""}`);
+    }
+  }
+  const unresolved = !schedule.slots;
+  return {
+    ...sim, signature, plan, rects, margin, drones: fleet, events,
+    request: null,
+    safetyStop: false,
+    resumeAfterReplan: unresolved ? sim.request?.resume : undefined,
+    status: unresolved ? "blocked" : sim.request?.resume === false ? "paused" : "running",
+    alert: unresolved ? `No safe separation schedule for ${schedule.blockedDrone}. Change the scenario or retry replanning.` : null,
+    conflicts: sim.conflicts + schedule.conflicts.length,
+    resolvedConflicts: sim.resolvedConflicts + (unresolved ? 0 : schedule.conflicts.length),
+  };
+}
+
 export function createSimulation(
   plan,
   drones,
@@ -123,73 +170,57 @@ export function createSimulation(
   signature,
 ) {
   if (!plan?.drones) throw Error("Generate routes first");
-  const fleet = drones.map((d) =>
-    makeDrone(
-      d,
-      plan.drones.find((r) => r.drone_id === d.id),
-      tasks,
-      rects,
-      margin,
-    ),
-  );
-  if (!fleet.some((d) => d.status === "Assigned"))
+  if (!plan.drones.some((drone) => drone.task_ids.length))
     throw Error("No tasks assigned");
-  return {
-    signature,
-    plan,
-    rects,
-    margin,
-    drones: fleet,
-    completed: [],
+  return applyPlan({
+    drones: [],
+    completed: [], completedBy: {}, work: {},
     time: 0,
-    status: "running",
     events: ["Mission started"],
-  };
+    conflicts: 0, resolvedConflicts: 0,
+  }, plan, drones, tasks, rects, margin, signature);
 }
 const active = (d) =>
   ["In Flight", "Inspecting", "Returning to Base"].includes(d.status);
-function pointSeg(p, a, b) {
-  const x = b.x - a.x,
-    y = b.y - a.y,
-    v = x * x + y * y,
-    t = v
-      ? Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.y - a.y) * y) / v))
-      : 0;
-  return distance(p, { x: a.x + t * x, y: a.y + t * y });
-}
-const cross = (a, b, c) =>
-  (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-function segDist(a, b, c, d) {
-  const ab1 = cross(a, b, c),
-    ab2 = cross(a, b, d),
-    cd1 = cross(c, d, a),
-    cd2 = cross(c, d, b);
-  if (ab1 * ab2 < 0 && cd1 * cd2 < 0) return 0;
-  return Math.min(
-    pointSeg(a, c, d),
-    pointSeg(b, c, d),
-    pointSeg(c, a, b),
-    pointSeg(d, a, b),
-  );
-}
-function advanceDrone(d, dt, rects, margin, events, completed, time) {
-  let left = dt,
-    trace = [{ ...d.pos }],
-    guard = 0;
-  const log = (msg) =>
-    events.push(`${(time + dt - left).toFixed(1)}s ${d.id}: ${msg}`);
-  while (left > EPS && active(d) && guard++ < 1000) {
+function advanceDrone(d, dt, simulation, updates) {
+  const { rects, margin, time } = simulation;
+  const { events, completed, completedBy, work } = updates;
+  const trace = [];
+  let elapsed = 0;
+  const log = (message) => events.push(`${(time + elapsed).toFixed(1)}s ${d.id}: ${message}`);
+  const add = (to, duration) => {
+    trace.push({ from: d.pos, to, start: elapsed, end: elapsed + duration });
+    elapsed += duration;
+    d.pos = to;
+  };
+  if (["Assigned", "Holding"].includes(d.status)) {
+    const wait = Math.max(0, Math.min(dt, d.launchAt - time));
+    if (d.airborne && wait) {
+      add(d.pos, wait);
+      d.energy += (100 * d.speed * wait) / d.range;
+    }
+    elapsed = wait;
+    if (d.launchAt <= time + dt + EPS) {
+      log(d.airborne ? "resumed route" : "departed");
+      d.airborne = true;
+      d.status = d.queue.length ? "In Flight" : "Returning to Base";
+    }
+  }
+  let guard = 0;
+  while (active(d) && guard++ < 1000) {
     if (d.status === "Inspecting") {
-      const used = Math.min(left, d.inspectLeft);
+      const task = d.queue[d.next];
+      const used = Math.min(Math.max(0, dt - elapsed), d.inspectLeft);
+      if (used) add(d.pos, used);
+      work[task.id] = (work[task.id] ?? 0) + used;
       d.inspectLeft -= used;
       d.energy += (100 * d.speed * used) / d.range;
-      left -= used;
-      if (d.inspectLeft <= EPS) {
-        const task = d.queue[d.next++];
-        completed.push(task.id);
-        log(`completed ${task.id}`);
-        d.status = d.next < d.queue.length ? "In Flight" : "Returning to Base";
-      }
+      if (d.inspectLeft > EPS) break;
+      d.next++;
+      completed.push(task.id);
+      completedBy[task.id] = d.id;
+      log(`completed ${task.id}`);
+      d.status = d.next < d.queue.length ? "In Flight" : "Returning to Base";
       continue;
     }
     if (d.next < d.queue.length && d.index === d.marks[d.next]) {
@@ -200,95 +231,77 @@ function advanceDrone(d, dt, rects, margin, events, completed, time) {
     }
     if (d.index >= d.points.length - 1) {
       d.status = "Completed";
+      d.airborne = false;
       log("returned to base");
       break;
     }
+    if (dt - elapsed <= EPS) break;
     const to = d.points[d.index + 1],
       len = distance(d.pos, to);
     if (len < EPS) {
       d.index++;
       continue;
     }
-    const moved = Math.min(len, d.speed * left),
-      p = {
+    const moved = Math.min(len, d.speed * (dt - elapsed)),
+      p = moved >= len - EPS ? to : {
         x: d.pos.x + ((to.x - d.pos.x) * moved) / len,
         y: d.pos.y + ((to.y - d.pos.y) * moved) / len,
       };
     if (rects.some((r) => intersects(d.pos, p, r, margin)))
       throw Error(d.id + ": route safety violation");
-    d.pos = p;
+    add(p, moved / d.speed);
     d.travel += moved;
     d.energy += (100 * moved) / d.range;
-    left -= moved / d.speed;
-    trace.push(p);
-    if (moved >= len - EPS) {
-      d.pos = { ...to };
-      d.index++;
-    }
+    if (moved >= len - EPS) d.index++;
   }
-  if (guard >= 1000 || d.battery - d.energy < RESERVE - EPS)
+  if (guard >= 1000 || ((trace.length || active(d)) && d.battery - d.energy < RESERVE - EPS))
     throw Error(d.id + ": energy or route constraint");
-  if (trace.length === 1) trace.push({ ...d.pos });
+  if (!trace.length && (active(d) || d.airborne)) add(d.pos, 0);
   return trace;
 }
 export function step(s, dt = 0.1) {
   if (s.status !== "running") return s;
   if (!(dt > 0 && dt <= 0.1)) throw Error("Invalid time step");
-  const drones = s.drones.map((d) => ({ ...d, pos: { ...d.pos } })),
-    completed = [...s.completed],
-    events = [...s.events],
-    traces = [];
-  const launch = drones.find(
-    (d) =>
-      d.status === "Assigned" &&
-      drones
-        .filter(active)
-        .every((a) => distance(a.pos, d.pos) >= SEPARATION + EPS),
-  );
-  if (launch) {
-    launch.status = "In Flight";
-    events.push(`${s.time.toFixed(1)}s ${launch.id}: departed`);
-  }
+  const drones = s.drones.map((d) => ({ ...d }));
+  const updates = {
+    completed: [...s.completed], completedBy: { ...s.completedBy },
+    events: [...s.events], work: { ...s.work },
+  };
+  let conflict = false;
   try {
-    for (const d of drones.filter(active))
-      traces.push({
-        id: d.id,
-        path: advanceDrone(d, dt, s.rects, s.margin, events, completed, s.time),
-      });
+    const traces = drones.map((drone) => ({
+      id: drone.id, path: advanceDrone(drone, dt, s, updates),
+    }));
     for (let i = 0; i < traces.length; i++)
       for (let j = i + 1; j < traces.length; j++) {
-        const a = traces[i].path,
-          b = traces[j].path;
-        if (
-          a
-            .slice(1)
-            .some((p, k) =>
-              b
-                .slice(1)
-                .some((q, l) => segDist(a[k], p, b[l], q) < SEPARATION - EPS),
-            )
-        )
+        if (tracesConflict(traces[i].path, traces[j].path)) {
+          conflict = true;
           throw Error(`Separation conflict: ${traces[i].id} / ${traces[j].id}`);
+        }
       }
   } catch (e) {
     return {
       ...s,
       status: "paused",
+      safetyStop: true,
       alert: e.message,
+      conflicts: s.conflicts + Number(conflict),
       events: [...s.events, `${s.time.toFixed(1)}s ALERT: ${e.message}`],
     };
   }
   const done = drones.every((d) =>
-    ["Idle", "Grounded", "Completed"].includes(d.status),
+    ["Idle", "Failed", "Stranded", "Completed"].includes(d.status),
   );
-  if (done) events.push(`${(s.time + dt).toFixed(1)}s Mission completed`);
+  const incomplete = s.plan.decisions?.some((decision) => !decision.drone_id) ||
+    drones.some((drone) => drone.status === "Stranded");
+  const status = done ? (incomplete ? "incomplete" : "completed") : "running";
+  if (done) updates.events.push(`${(s.time + dt).toFixed(1)}s Mission ${status}`);
   return {
     ...s,
+    ...updates,
     drones,
-    completed,
-    events,
     time: s.time + dt,
-    status: done ? "completed" : "running",
+    status,
     alert: null,
   };
 }

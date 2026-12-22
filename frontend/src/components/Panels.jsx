@@ -1,15 +1,13 @@
-import { remainingDistance } from "../simulation";
+import { remainingBattery, remainingDistance, RESERVE } from "../simulation";
 import RouteDetails from "./RouteDetails";
 import {
   Activity,
   AlertTriangle,
-  Battery,
   CheckCircle2,
   ClipboardList,
   Plane,
   Plus,
   Radio,
-  RotateCcw,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
@@ -21,18 +19,20 @@ export function MissionStats() {
     ["Total drones", m.drones.length, Plane],
     [
       "Available",
-      m.drones.filter((d) => d.status === "Available" && d.battery > 0).length,
+      (m.sim?.drones ?? m.drones).filter((d) =>
+        ["Available", "Idle", "Completed"].includes(d.status) && remainingBattery(d) > RESERVE
+      ).length,
       Radio,
     ],
     ["Total tasks", m.tasks.length, ClipboardList],
     ["Completed", m.sim?.completed.length || 0, CheckCircle2],
     [
       "Active emergencies",
-      m.tasks.filter((t) => t.priority === "Urgent" && t.status !== "Completed")
+      m.tasks.filter((t) => t.priority === "Urgent" && !m.sim?.completed.includes(t.id))
         .length,
       AlertTriangle,
     ],
-    ["Flight conflicts", m.sim?.events.filter(e => e.includes("ALERT: Separation conflict")).length ?? 0, ShieldAlert],
+    ["Flight conflicts", m.sim?.conflicts ?? 0, ShieldAlert],
   ];
   return (
     <div className="stats">
@@ -41,7 +41,7 @@ export function MissionStats() {
           <div>
             <span>{label}</span>
             <strong>{value}</strong>
-            {label === "Flight conflicts" && <small>Alerts logged</small>}
+            {label === "Flight conflicts" && <small>{m.sim?.resolvedConflicts ?? 0} resolved</small>}
           </div>
           <Icon size={18} />
         </div>
@@ -53,7 +53,7 @@ export function MissionControls() {
   const m = useMission(),
     s = m.sim,
     d = m.drones.find((x) => x.id === m.selectedDrone),
-    total = s ? s.drones.reduce((n, x) => n + x.queue.length, 0) : 0;
+    total = new Set([...m.tasks.map(({ id }) => id), ...(s?.completed ?? [])]).size;
   return (
     <section className="panel controls">
       <div className="section-title">
@@ -70,10 +70,12 @@ export function MissionControls() {
         <button disabled={s?.status !== "running"} onClick={m.pauseMission}>
           Pause Mission
         </button>
-        <button disabled={s?.status !== "paused"} onClick={m.resumeMission}>
+        <button disabled={s?.status !== "paused" || s.safetyStop} onClick={m.resumeMission}>
           Resume Mission
         </button>
         <button onClick={m.resetMission}>Reset Mission</button>
+        {s && ["blocked", "incomplete", "paused"].includes(s.status) &&
+          <button onClick={m.retryPlan}>Replan unfinished tasks</button>}
         <label>
           Simulation speed{" "}
           <select
@@ -96,18 +98,23 @@ export function MissionControls() {
             {s.completed.length}/{total} | Progress:{" "}
             {total ? Math.round((100 * s.completed.length) / total) : 0}%
           </p>
-          <p>Completed tasks: {s.completed.join(", ") || "None"}</p>
+          <p>Completed tasks: {s.completed.join(", ") || "None"} · Unassigned:{" "}
+            {m.plan?.decisions.filter((decision) => !decision.drone_id).length ?? "—"}
+          </p>
+          {s.replanCount > 0 && <p>Replans: {s.replanCount} · Last replan: {s.replanMs.toFixed(1)} ms total
+            {" "}({s.plan.runtime_ms.toFixed(1)} ms planner)</p>}
           {s.drones.map((x) => (
             <p key={x.id}>
               <b>
                 {x.id}: {x.status}
               </b>{" "}
               | Position ({x.pos.x.toFixed(1)}, {x.pos.y.toFixed(1)}) m |
-              Battery {Math.max(0, x.battery - x.energy).toFixed(1)}% | Used{" "}
+              Battery {remainingBattery(x).toFixed(1)}% | Used{" "}
               {x.energy.toFixed(1)}% | Travel {x.travel.toFixed(1)} m |
-              Remaining route {remainingDistance(x).toFixed(1)} m | Range{" "}
-              {Math.max(0, ((x.battery - x.energy) * x.range) / 100).toFixed(1)}{" "}
-              m | Reserve {Math.max(0, x.battery - x.energy - 15).toFixed(1)}%
+              Remaining route {m.plan ? `${remainingDistance(x).toFixed(1)} m` : "—"} | Range{" "}
+              {((remainingBattery(x) * x.range) / 100).toFixed(1)}{" "}
+              m | Above reserve {Math.max(0, remainingBattery(x) - RESERVE).toFixed(1)}%
+              {m.plan && x.launchAt > s.time && <> | {x.airborne ? "Hold remaining:" : "Departure in"} {(x.launchAt - s.time).toFixed(1)} s</>}
             </p>
           ))}
           <h3>Simulation events</h3>
@@ -132,6 +139,9 @@ export function MissionControls() {
         >
           Reduce Drone Battery
         </button>
+        <button disabled={!d || d.status === "Failed"} onClick={() => m.updateDrone(d.id, { status: "Failed" })}>
+          Simulate Drone Failure
+        </button>
         <button onClick={m.reset}>Reset Configuration</button>
       </div>
     </section>
@@ -142,7 +152,7 @@ export function DronePanel() {
   const d = m.drones.find((x) => x.id === m.selectedDrone);
   const numeric = (key, value, max = 100000) =>
     m.updateDrone(d.id, {
-      [key]: Math.max(0, Math.min(max, Number(value) || 0)),
+      [key]: Math.max(key === "speed" || key === "range" ? 1 : 0, Math.min(max, Number(value) || 0)),
     });
   return (
     <section className="panel">
@@ -154,7 +164,12 @@ export function DronePanel() {
         <span className="count">{m.drones.length} ASSETS</span>
       </div>
       <div className="fleet-list">
-        {m.drones.map((x) => (
+        {m.drones.map((x) => {
+          const live = m.sim?.drones.find(({ id }) => id === x.id);
+          const battery = remainingBattery(live ?? x);
+          const tasks = m.plan?.drones.find(({ drone_id }) => drone_id === x.id)?.task_ids
+            .filter((id) => !m.sim?.completed.includes(id)) ?? [];
+          return (
           <button
             key={x.id}
             className={
@@ -167,28 +182,31 @@ export function DronePanel() {
                 <i style={{ background: x.color }} />
                 {x.name}
               </b>
-              <span>{x.battery > 0 ? x.status : "Depleted"}</span>
+              <span style={x.status === "Failed" || live?.status === "Stranded" ? { color: "#fb8b8b" } : undefined}>
+                {x.status === "Failed" ? "Failed" : live?.status ?? (battery > 0 ? x.status : "Depleted")}
+              </span>
             </div>
             <div className="battery-line">
               <div
                 style={{
-                  width: x.battery + "%",
-                  background: x.battery < 25 ? "#EF4444" : x.color,
+                  width: battery + "%",
+                  background: battery < 25 ? "#EF4444" : x.color,
                 }}
               />
             </div>
             <div className="fleet-meta">
               <span>
-                {x.battery}% · {x.speed} m/s
+                {battery.toFixed(1)}% · {x.speed} m/s
               </span>
               <span>{x.sensor}</span>
             </div>
             <small>
               Assigned:{" "}
-              {x.assignedTasks.length ? x.assignedTasks.join(", ") : "None"}
+              {tasks.length ? tasks.join(", ") : "None"}
             </small>
           </button>
-        ))}
+          );
+        })}
       </div>
       {d && (
         <div className="editor">
@@ -203,7 +221,7 @@ export function DronePanel() {
               />
             </label>
             <label>
-              Battery %
+              Battery {m.sim ? "budget" : ""} %
               <input
                 type="number"
                 min="0"
@@ -216,7 +234,7 @@ export function DronePanel() {
               Speed m/s
               <input
                 type="number"
-                min="0"
+                min="1"
                 value={d.speed}
                 onChange={(e) => numeric("speed", e.target.value)}
               />
@@ -225,7 +243,7 @@ export function DronePanel() {
               Max range m
               <input
                 type="number"
-                min="0"
+                min="1"
                 value={d.range}
                 onChange={(e) => numeric("range", e.target.value)}
               />
@@ -236,6 +254,7 @@ export function DronePanel() {
                 type="number"
                 min="0"
                 max="1000"
+                disabled={!!m.sim}
                 value={d.x}
                 onChange={(e) => numeric("x", e.target.value, 1000)}
               />
@@ -246,6 +265,7 @@ export function DronePanel() {
                 type="number"
                 min="0"
                 max="600"
+                disabled={!!m.sim}
                 value={d.y}
                 onChange={(e) => numeric("y", e.target.value, 600)}
               />
@@ -272,6 +292,13 @@ export function DronePanel() {
 export function TaskPanel() {
   const m = useMission();
   const t = m.tasks.find((x) => x.id === m.selectedTask);
+  const assigned = (id) => m.sim?.completedBy[id] ??
+    m.plan?.decisions.find(({ task_id }) => task_id === id)?.drone_id;
+  const status = (id) => {
+    if (m.sim?.completed.includes(id)) return "Completed";
+    if (m.sim?.drones.some((d) => d.status === "Inspecting" && d.queue[d.next]?.id === id) && m.plan) return "Inspecting";
+    return assigned(id) ? "Assigned" : "Pending";
+  };
   return (
     <section className="panel">
       <div className="section-title">
@@ -297,7 +324,7 @@ export function TaskPanel() {
               <span>
                 <b>{x.name}</b>
                 <small>
-                  {x.id} · {x.status}
+                  {x.id} · {status(x.id)}
                 </small>
               </span>
               <em>{x.priority}</em>
@@ -357,8 +384,8 @@ export function TaskPanel() {
                 Position: {t.x}, {t.y} m
               </p>
               <p>
-                Status: {t.status} · Assigned drone:{" "}
-                {t.assignedDroneId || "None"}
+                Status: {status(t.id)} · Assigned drone:{" "}
+                {assigned(t.id) || "None"}
               </p>
             </>
           ) : (
@@ -372,7 +399,7 @@ export function TaskPanel() {
   );
 }
 export function DecisionLog() {
-  const { log } = useMission();
+  const { log, sim } = useMission();
   return (
     <section className="panel">
       <div className="section-title">
@@ -383,6 +410,8 @@ export function DecisionLog() {
         <Activity size={18} />
       </div>
       <div className="log">
+        {sim?.events.filter((event) => /Replan|Separation|delayed|holding|Failed|Stranded/.test(event))
+          .slice(-30).reverse().map((event, i) => <div key={i}>{event}</div>)}
         {log.map((item) => (
           <div key={item.id}>
             <time>{item.time}</time>
