@@ -1,3 +1,4 @@
+import {useEffect} from 'react'; import {createSimulation,step} from '../simulation'; import {obstacles} from '../data/initial';
 import {createContext, useContext, useState,useLayoutEffect} from 'react';
 import {drones as seedDrones, tasks as seedTasks, zones as seedZones} from '../data/initial';
 const MissionContext = createContext(null);
@@ -11,6 +12,13 @@ export function MissionProvider({children}) {
   const [margin,setMargin] = useState(10);
   const signature = JSON.stringify([drones,tasks,zones,margin]);
   const plan = planSnapshot?.signature === signature ? planSnapshot.data : null;
+  const [sim,setSim]=useState(null), [simError,setSimError]=useState(''), [simSpeed,setSimSpeed]=useState(1);
+  useLayoutEffect(()=>{setSim(null);setSimError('');},[signature,planSnapshot]);
+  useEffect(()=>{if(sim?.status!=='running') return; const timer=setInterval(()=>setSim(s=>{if(!s||s.status!=='running') return s; let next=s; for(let i=0;i<simSpeed && next.status==='running';i++) next=step(next,0.1); return next;}),100); return ()=>clearInterval(timer);},[sim?.status,simSpeed]);
+  const startMission=()=>{try{setSim(createSimulation(plan,drones,tasks,[...obstacles,...zones],margin,signature));setSimError('');}catch(e){setSimError(e.message);}};
+  const pauseMission=()=>setSim(s=>s?.status==='running'?{...s,status:'paused',events:[...s.events,`${s.time.toFixed(1)}s Mission paused`]}:s);
+  const resumeMission=()=>setSim(s=>s?.status==='paused'?{...s,status:'running',alert:null,events:[...s.events,`${s.time.toFixed(1)}s Mission resumed`]}:s);
+  const resetMission=()=>{setSim(null);setSimError('');};
   useLayoutEffect(() => { setPlanSnapshot(null); }, [drones,tasks,zones,margin]);
     const [selectedDrone,setSelectedDrone] = useState('D-01');
     const [selectedTask,setSelectedTask] = useState(null);
@@ -25,7 +33,7 @@ export function MissionProvider({children}) {
     const addZone = geometry => { const zone={id:id('Z'),...geometry}; setZones(items => [...items,zone]); setSelectedZone(zone.id); setMode('pan'); record('Restricted zone created'); };
     const deleteZone = zoneId => { setZones(items => items.filter(z => z.id!==zoneId)); setSelectedZone(null); record(`Restricted zone ${zoneId} removed`); };
     const reset = () => { setDrones(copy(seedDrones)); setTasks(copy(seedTasks)); setZones(copy(seedZones)); setSelectedTask(null); setSelectedZone(null); setSelectedDrone('D-01'); setMode('pan'); record('Mission configuration reset'); };
-    return <MissionContext.Provider value={{drones,tasks,zones,plan,setPlanSnapshot,signature,margin,setMargin,selectedDrone,setSelectedDrone,selectedTask,setSelectedTask,selectedZone,setSelectedZone,mode,setMode,log,addTask,updateTask,deleteTask,updateDrone,addZone,deleteZone,reset}}>{children}</MissionContext.Provider>;
+    return <MissionContext.Provider value={{sim,simError,simSpeed,setSimSpeed,startMission,pauseMission,resumeMission,resetMission,drones,tasks,zones,plan,setPlanSnapshot,signature,margin,setMargin,selectedDrone,setSelectedDrone,selectedTask,setSelectedTask,selectedZone,setSelectedZone,mode,setMode,log,addTask,updateTask,deleteTask,updateDrone,addZone,deleteZone,reset}}>{children}</MissionContext.Provider>;
 }
 export const useMission = () => useContext(MissionContext);
 

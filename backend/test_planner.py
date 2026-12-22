@@ -3,7 +3,7 @@ from planner import PlanRequest, plan
 def drone(**kw):
     return dict(id='D', x=0, y=0, battery=100, speed=10, range=1000, sensor='RGB', **kw)
 def task(id, x, priority='Normal', sensor='RGB'):
-    return dict(id=id, name=id, x=x, y=0, priority=priority, sensor=sensor)
+    return dict(id=id, name=id, x=x, y=0, priority=priority, sensor=sensor, duration_s=0)
 def run(drones, tasks, mode):
     return plan(PlanRequest(drones=drones,tasks=tasks,base_x=0,base_y=0),mode)
 class PlannerTests(unittest.TestCase):
@@ -45,3 +45,14 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(r['decisions'][0]['task_id'],'near')
 if __name__ == '__main__': unittest.main()
 
+
+class InspectionEnergyTests(unittest.TestCase):
+    def test_service_energy_and_feasibility(self):
+        for mode in ('weighted', 'baseline'):
+            t = {**task('T', 100), 'duration_s': 30}
+            r = run([drone()], [t], mode)
+            self.assertEqual(r['decisions'][0]['drone_id'], 'D')
+            self.assertAlmostEqual(r['drones'][0]['remaining_pct'], 50)
+            t['duration_s'] = 70
+            r = run([drone()], [t], mode)
+            self.assertIsNone(r['decisions'][0]['drone_id'])

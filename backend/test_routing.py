@@ -5,7 +5,7 @@ from main import routes
 
 def rect(x,y,w,h): return Rectangle(x=x,y=y,width=w,height=h)
 def drone(battery=100, range_m=4000): return dict(id="D",x=100,y=300,battery=battery,speed=10,range=range_m,sensor="RGB")
-def task(x=500,y=300): return dict(id="T",name="Target",x=x,y=y,priority="Normal",sensor="RGB")
+def task(x=500,y=300): return dict(id="T",name="Target",x=x,y=y,priority="Normal",sensor="RGB",duration_s=0)
 def request(**kwargs): return PlanRequest(drones=[drone()],tasks=[task()],base_x=100,base_y=300,**kwargs)
 def intersects(a,b,r,margin):
     xmin,xmax = r.x-margin,r.x+r.width+margin

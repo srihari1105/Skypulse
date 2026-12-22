@@ -21,6 +21,7 @@ class Task(Model):
     y: float
     priority: Literal["Urgent", "High", "Normal"]
     sensor: str
+    duration_s: float = Field(default=30, ge=0)
 class Rectangle(Model):
     id: str = ""
     x: float
@@ -64,7 +65,8 @@ def plan(request, mode="weighted"):
         leg = distance(legpath) if legpath is not None else None
         back = distance(backpath) if backpath is not None else None
         trip = s["distance"] + leg + back if leg is not None and back is not None else None
-        remaining = drone.battery - 100 * trip / drone.range if trip is not None else None
+        equivalent = trip + drone.speed * (sum(t.duration_s for t in request.tasks if t.id in s["task_ids"]) + task.duration_s) if trip is not None else None
+        remaining = drone.battery - 100 * equivalent / drone.range if equivalent is not None else None
         if trip is not None and trip > drone.range: reasons.append("Projected flight exceeds full-battery range")
         if remaining is not None and remaining < request.reserve: reasons.append("Insufficient battery for return and reserve")
         score = None
@@ -103,7 +105,7 @@ def plan(request, mode="weighted"):
         backpath, error = router.find(s["position"], base)
         back = distance(backpath) if backpath is not None else None
         total = s["distance"] + back if back is not None else None
-        energy = 100 * total / drone.range if total is not None else None
+        energy = 100 * (total + drone.speed * sum(t.duration_s for t in request.tasks if t.id in s["task_ids"])) / drone.range if total is not None else None
         remaining = drone.battery - energy if energy is not None else None
         failures = []
         if drone.status != "Available": failures.append("Drone is not available")
@@ -112,4 +114,4 @@ def plan(request, mode="weighted"):
         if remaining is not None and remaining < request.reserve: failures.append("Insufficient battery for return and reserve")
         points = s["points"] + (backpath[1:] if backpath is not None else [])
         summaries.append({"drone_id": drone.id, "tasks": s["count"], "task_ids": s["task_ids"], "route_m": s["distance"], "return_m": back, "total_m": total, "energy_pct": energy, "remaining_pct": remaining, "flight_seconds": total/drone.speed if total is not None else None, "waypoints": [{"x": x, "y": y} for x,y in points] if not failures else [], "failure_reasons": failures})
-    return {"mode": mode, "runtime_ms": (perf_counter()-started)*1000, "decisions": decisions, "drones": summaries, "assumptions": "20 m conservative grid; inflated rectangles, linear energy by full-battery range, constant speed. Estimates exclude service time and are not flight clearance."}
+    return {"mode": mode, "runtime_ms": (perf_counter()-started)*1000, "decisions": decisions, "drones": summaries, "assumptions": "20 m conservative grid; inflated rectangles, linear energy by full-battery range, constant speed. Energy includes inspection duration at cruise-equivalent draw; flight seconds exclude service. Estimates are not flight clearance."}
