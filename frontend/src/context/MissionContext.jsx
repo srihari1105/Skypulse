@@ -97,6 +97,7 @@ export function MissionProvider({children}) {
   };
   const startMission = () => {
     try {
+      if (plan && !plan.drones.some((drone) => drone.task_ids.length)) throw Error('No tasks assigned');
       setSim(createSimulation(plan, drones, tasks, [...obstacles, ...zones], margin, signature));
       setSimError('');
     } catch (error) {

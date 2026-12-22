@@ -1,6 +1,55 @@
 # SkyPulse development handover
 
-**Checkpoint: Phase 6 — Dynamic Replanning and Collision Resolution.** SkyPulse is an in-memory, fictional drone mission simulator. Phases 1–5 remain in the [development report](SkyPulse-Development-Documentation.docx); the latest section of that report records Phase 6.
+**Current checkpoint: Phase 7 — Performance Analytics and Baseline Comparison.** SkyPulse is an in-memory, fictional drone mission simulator. The [development report](SkyPulse-Development-Documentation.docx) preserves earlier phases and contains the Phase 7 charts and screenshots.
+
+## Phase 7 — Run the comparison
+
+Start the backend and frontend as shown below, then open **Analytics**. Select a scenario, set the time, energy and priority weights, and choose **Run Comparison**. Reset clears the results and restores the default scenario and weights (35/40/25). CSV exports side-by-side metrics as two algorithm rows. JSON also includes inputs, weights, proposed routes, decision diagnostics, fleet telemetry, and the simulation event log.
+
+| Scenario | Shared inputs and event schedule |
+| --- | --- |
+| Normal flood inspection | Original five drones, ten tasks, obstacles, no-fly zone, 10 m margin and 15% reserve. |
+| Emergency insertion and blocked route | At 15.0 s: urgent RGB levee inspection E-01 at (210, 360); add a 42 × 42 m restriction at (389, 149), blocking T-02. |
+| Battery reduction and drone failure | At 24.0 s: subtract 25 battery points from D-01 and fail D-02. |
+
+`frontend/src/analytics/scenarios.js` defines the fixtures. `frontend/src/analytics/comparison.js` runs both algorithms independently through the same `/api/plan/routes` endpoint and 0.1 s simulation. Each algorithm retains its planning mode during disruptions. The interactive Mission Control workflow still uses the Phase 6 default weighted replanning policy.
+
+### Methodology and scoring
+
+The configurable weighted planner retains strict priority order and all feasibility checks. It normalizes the three weights and ranks candidates by shorter projected round trip (including inspections), greater remaining battery, and earlier service completion scaled by task urgency. The baseline selects the nearest feasible routed task and drone within each priority tier. It ignores the weight inputs. Without explicit weights, the API retains the original weighted policy.
+
+Estimates describe the initial routes only. Measured metrics come from actual simulation ticks and include departure waits, inspections, airborne holds, and flown distance. Time to full mission completion is blank for incomplete or blocked runs; elapsed time remains available. Energy is the sum of per-drone battery percentage points consumed. Constraint violations are runtime guard rejections of tentative ticks that are rolled back; planner rejection reasons are reported separately. Conflict counts include scheduling encounters and their resolutions. Total planner runtime sums server timings; replanning runtime includes the request and local scheduling. Both machine timings vary.
+
+The shared evaluation score uses the same normalized weights for both algorithms. Time credit is `100 × completion share / (1 + elapsed seconds / 300)`; energy credit is `100 × completion share × unspent share of starting battery`; priority credit is coverage weighted by Urgent 3, High 2, Normal 1. Dashboard deltas use the baseline as reference and display either algorithm's lead. No percentage is reported for a zero baseline when the values differ.
+
+### Actual results with default weights
+
+Values are **weighted / nearest baseline** from one live FastAPI-to-simulator run. All six evaluations ended incomplete, so the times are elapsed simulation times. Each completed all work in its final accepted routes. All recorded zero runtime constraint violations.
+
+| Scenario | Completed | Priority coverage | Elapsed | Energy | Distance | Conflicts resolved/detected | Unassigned | Score /100 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Flood | 7/10 · 7/10 | 77.78% / 77.78% | 210.8 / 196.8 s | 239.04 / 244.35 pp | 4,935.73 / 5,109.46 m | 3/3 · 4/4 | 3 / 3 | 45.51 / 45.55 |
+| Emergency + zone | 7/11 · 6/11 | 71.43% / 61.90% | 210.8 / 178.5 s | 236.37 / 169.60 pp | 4,853.48 / 3,099.66 m | 4/4 · 4/4 | 4 / 5 | 41.72 / 40.24 |
+| Battery + failure | 5/10 · 5/10 | 61.11% / 61.11% | 149.4 / 149.4 s | 168.73 / 155.08 pp | 3,488.63 / 3,025.92 m | 3/3 · 4/4 | 5 / 5 | 38.73 / 39.40 |
+
+Observed total planner / end-to-end replan times (ms): flood 211.9/258.8 planner, no replans; emergency 378.1/487.7 planner and 200.8/257.3 replan; battery + failure 350.4/432.0 planner and 164.3/179.4 replan. Changing only the weighted settings to **100/0/0** gave **185.4 s and six completions** on flood, compared with **210.8 s and seven completions** at default weights. The browser reproduced the elapsed-time change.
+
+### Why the default mission leaves three tasks unassigned
+
+- **T-03 Ridge survey** and **T-09 South village** require LiDAR. D-03 is the only compatible drone and would finish standalone trips at **7.62%** and **10.19%** battery respectively, below 15%. Other candidates have incompatible sensors.
+- **T-04 East settlement** requires RGB. D-01 can reach it alone with **25.85%** remaining, but its accumulated queue projects **9.25% weighted** or **−5.92% baseline**. D-04 cannot do it alone (−8.37%). Enumerating assignments and within-priority orderings for the four default RGB tasks found no feasible allocation covering all four. The time-only weights can trade another RGB assignment for T-04, but do not improve overall coverage. No feasibility rule was weakened.
+
+### Verification and limitations
+
+- **23/23 backend tests** and **14/14 frontend tests** passed. Run `python -B -m unittest discover -v` from `backend/`, and `node --test src/*.test.js src/analytics/*.test.js` from `frontend/`.
+- Vite production build passed. The lazy analytics chunk was **480.73 kB**; the existing main bundle warned at **594.76 kB**. Oxlint completed with the existing `react/only-export-components` warning in `MissionContext.jsx`.
+- Headless Chrome verified all scenarios, both charts, baseline-leading outcomes, weight recalculation, rejection diagnostics, CSV and JSON download, and reset. [Flood comparison](phase7-flood-comparison.jpg) · [Emergency comparison](phase7-emergency-comparison.jpg).
+- These are deterministic fixtures, not repeated performance benchmarks. Browser and server timings are not deterministic. The scorer is a transparent heuristic; neither planner guarantees a global optimum. The Phase 6 separation scheduler remains bounded.
+- Phase 7 stops at this checkpoint. Further analytics work should start with `frontend/src/analytics/comparison.js` and its tests.
+
+## Phase 6 record
+
+**Phase 6 — Dynamic Replanning and Collision Resolution.** SkyPulse is an in-memory, fictional drone mission simulator. Phases 1–5 and the Phase 6 verification remain in the [development report](SkyPulse-Development-Documentation.docx).
 
 ## Run and verify
 

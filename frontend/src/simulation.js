@@ -170,15 +170,20 @@ export function createSimulation(
   signature,
 ) {
   if (!plan?.drones) throw Error("Generate routes first");
-  if (!plan.drones.some((drone) => drone.task_ids.length))
-    throw Error("No tasks assigned");
   return applyPlan({
     drones: [],
     completed: [], completedBy: {}, work: {},
     time: 0,
     events: ["Mission started"],
-    conflicts: 0, resolvedConflicts: 0,
+    conflicts: 0, resolvedConflicts: 0, violations: { separation: 0, route: 0, energy: 0 },
   }, plan, drones, tasks, rects, margin, signature);
+}
+
+class ConstraintViolation extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind;
+  }
 }
 const active = (d) =>
   ["In Flight", "Inspecting", "Returning to Base"].includes(d.status);
@@ -248,14 +253,15 @@ function advanceDrone(d, dt, simulation, updates) {
         y: d.pos.y + ((to.y - d.pos.y) * moved) / len,
       };
     if (rects.some((r) => intersects(d.pos, p, r, margin)))
-      throw Error(d.id + ": route safety violation");
+      throw new ConstraintViolation("route", d.id + ": route safety violation");
     add(p, moved / d.speed);
     d.travel += moved;
     d.energy += (100 * moved) / d.range;
     if (moved >= len - EPS) d.index++;
   }
-  if (guard >= 1000 || ((trace.length || active(d)) && d.battery - d.energy < RESERVE - EPS))
-    throw Error(d.id + ": energy or route constraint");
+  if (guard >= 1000) throw new ConstraintViolation("route", d.id + ": route advance limit");
+  if ((trace.length || active(d)) && d.battery - d.energy < RESERVE - EPS)
+    throw new ConstraintViolation("energy", d.id + ": reserve violation");
   if (!trace.length && (active(d) || d.airborne)) add(d.pos, 0);
   return trace;
 }
@@ -267,7 +273,6 @@ export function step(s, dt = 0.1) {
     completed: [...s.completed], completedBy: { ...s.completedBy },
     events: [...s.events], work: { ...s.work },
   };
-  let conflict = false;
   try {
     const traces = drones.map((drone) => ({
       id: drone.id, path: advanceDrone(drone, dt, s, updates),
@@ -275,17 +280,19 @@ export function step(s, dt = 0.1) {
     for (let i = 0; i < traces.length; i++)
       for (let j = i + 1; j < traces.length; j++) {
         if (tracesConflict(traces[i].path, traces[j].path)) {
-          conflict = true;
-          throw Error(`Separation conflict: ${traces[i].id} / ${traces[j].id}`);
+          throw new ConstraintViolation("separation", `Separation conflict: ${traces[i].id} / ${traces[j].id}`);
         }
       }
   } catch (e) {
+    if (!(e instanceof ConstraintViolation)) throw e;
+    const violations = { ...s.violations, [e.kind]: (s.violations?.[e.kind] ?? 0) + 1 };
     return {
       ...s,
       status: "paused",
       safetyStop: true,
       alert: e.message,
-      conflicts: s.conflicts + Number(conflict),
+      conflicts: s.conflicts + Number(e.kind === "separation"),
+      violations,
       events: [...s.events, `${s.time.toFixed(1)}s ALERT: ${e.message}`],
     };
   }

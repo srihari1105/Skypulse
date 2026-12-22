@@ -126,6 +126,7 @@ test("staged departures and conflict pause", () => {
   assert.equal(halted.status, "paused");
   assert.match(halted.alert, /Separation/);
   assert.equal(halted.time, bad.time);
+  assert.deepEqual(halted.violations, { separation: 1, route: 0, energy: 0 });
 });
 test("ordered queue follows a safe detour and returns", () => {
     const t1 = {id:"T1", x:200, y:500, duration_s:2}, t2 = {id:"T2", x:200, y:400, duration_s:3};

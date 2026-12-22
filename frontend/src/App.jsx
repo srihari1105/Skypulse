@@ -1,5 +1,5 @@
 ﻿import { useMission } from "./context/MissionContext";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -20,6 +20,7 @@ import {
 } from "./components/Panels";
 import MissionPlan from "./components/MissionPlan";
 import "./App.css";
+const Analytics = lazy(() => import("./components/Analytics"));
 const nav = [
   ["Overview", LayoutDashboard],
   ["Mission Control", Radar],
@@ -112,7 +113,7 @@ function Shell() {
           </nav>
           <div className="side-footer">
             <span className="dot cyan" /> SIMULATED ENVIRONMENT
-            <small>Spotlight · Phase 06</small>
+            <small>Spotlight · Phase 07</small>
           </div>
         </aside>
         <main>
@@ -175,7 +176,10 @@ function Shell() {
               </div>
             </>
           )}
-          {(page === "Analytics" || page === "Settings") && (
+          {page === "Analytics" && (
+            <Suspense fallback={<p role="status">Loading analytics…</p>}><Analytics /></Suspense>
+          )}
+          {page === "Settings" && (
             <div className="panel overview">
               <span className="eyebrow">FUTURE PHASE</span>
               <h2>Under development</h2>

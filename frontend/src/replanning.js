@@ -1,6 +1,6 @@
 import { INSPECTION_SECONDS, RESERVE, applyPlan, remainingBattery } from "./simulation.js";
 
-export function routeRequest({ drones, tasks, zones, obstacles, margin }, mode, sim) {
+export function routeRequest({ drones, tasks, zones, obstacles, margin }, mode, sim, weights) {
   const fleet = drones.map(({ id, x, y, speed, range, sensor, status, battery }) => {
     const current = sim?.drones.find((drone) => drone.id === id);
     return {
@@ -16,7 +16,7 @@ export function routeRequest({ drones, tasks, zones, obstacles, margin }, mode, 
       duration_s: Math.max(0, duration_s - (sim?.work[id] ?? 0)),
     }),
   );
-  return { base_x: 100, base_y: 500, reserve: RESERVE, margin, mode, obstacles, zones, drones: fleet, tasks: unfinished };
+  return { base_x: 100, base_y: 500, reserve: RESERVE, margin, mode, obstacles, zones, drones: fleet, tasks: unfinished, weights };
 }
 
 export function requestReplan(sim, reasons) {
