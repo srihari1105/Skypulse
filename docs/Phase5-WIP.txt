@@ -1,0 +1,13 @@
+// Deterministic, in-memory mission simulation. Coordinates/range are metres, time seconds.
+export const INSPECTION_SECONDS = 30;
+export const RESERVE_PERCENT = 15;
+export const SEPARATION_METRES = 30;
+const EPS = 1e-7;
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const same = (a, b) => distance(a, b) < EPS;
+const pathLength = p => p.slice(1).reduce((n, v, i) => n + distance(p[i], v), 0);
+export function intersects(a,b,r,m) { const dx=b.x-a.x,dy=b.y-a.y; let lo=0,hi=1; for (const [p,q] of [[-dx,a.x-r.x+m],[dx,r.x+r.width+m-a.x],[-dy,a.y-r.y+m],[dy,r.y+r.height+m-a.y]]) { if (Math.abs(p)<EPS) { if (q<0) return false; continue; } const t=q/p; if(p<0) lo=Math.max(lo,t); else hi=Math.min(hi,t); if(lo>hi) return false; } return true; }
+const serviceTime = t => t.duration_s ?? INSPECTION_SECONDS;
+const validPoint = p => Number.isFinite(p.x) && Number.isFinite(p.y);
+function taskMarks(points, ids, tasks) { let start=0; return ids.map(id => { const t=tasks[id]; const i=t ? points.findIndex((p,n) => n>=start && same(p,t)) : -1; start=i<0 ? points.length : i; return i; }); }
+function routeError(d, points, ids, marks, tasks, rects, margin) { if (!(d.speed>0 && d.range>0) || !points.length || !points.every(validPoint) || !same(points[0],d) || !same(points.at(-1),{x:100,y:500}) || marks.includes(-1)) return 'Invalid route or task endpoints'; if(points.slice(1).some((p,i) => rects.some(r => intersects(points[i],p,r,margin)))) return 'Route intersects restricted area'; const service=ids.reduce((n,id) => n+serviceTime(tasks[id]),0); if(d.battery-100*(pathLength(points)+d.speed*service)/d.range<RESERVE_PERCENT-EPS) return 'Insufficient energy for route, inspection and reserve'; return null; }
