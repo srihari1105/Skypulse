@@ -18,3 +18,7 @@ from planner import PlanRequest, plan
 def assign(request: PlanRequest): return plan(request, "weighted")
 @app.post("/api/plan/baseline")
 def baseline(request: PlanRequest): return plan(request, "baseline")
+
+@app.post("/api/plan/routes")
+def routes(request: PlanRequest): return plan(request, request.mode)
+

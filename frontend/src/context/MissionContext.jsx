@@ -1,4 +1,4 @@
-import {createContext, useContext, useState} from 'react';
+import {createContext, useContext, useState,useLayoutEffect} from 'react';
 import {drones as seedDrones, tasks as seedTasks, zones as seedZones} from '../data/initial';
 const MissionContext = createContext(null);
 const copy = value => structuredClone(value);
@@ -7,6 +7,11 @@ export function MissionProvider({children}) {
     const [drones,setDrones] = useState(() => copy(seedDrones));
     const [tasks,setTasks] = useState(() => copy(seedTasks));
     const [zones,setZones] = useState(() => copy(seedZones));
+  const [planSnapshot,setPlanSnapshot] = useState(null);
+  const [margin,setMargin] = useState(10);
+  const signature = JSON.stringify([drones,tasks,zones,margin]);
+  const plan = planSnapshot?.signature === signature ? planSnapshot.data : null;
+  useLayoutEffect(() => { setPlanSnapshot(null); }, [drones,tasks,zones,margin]);
     const [selectedDrone,setSelectedDrone] = useState('D-01');
     const [selectedTask,setSelectedTask] = useState(null);
     const [selectedZone,setSelectedZone] = useState(null);
@@ -20,7 +25,7 @@ export function MissionProvider({children}) {
     const addZone = geometry => { const zone={id:id('Z'),...geometry}; setZones(items => [...items,zone]); setSelectedZone(zone.id); setMode('pan'); record('Restricted zone created'); };
     const deleteZone = zoneId => { setZones(items => items.filter(z => z.id!==zoneId)); setSelectedZone(null); record(`Restricted zone ${zoneId} removed`); };
     const reset = () => { setDrones(copy(seedDrones)); setTasks(copy(seedTasks)); setZones(copy(seedZones)); setSelectedTask(null); setSelectedZone(null); setSelectedDrone('D-01'); setMode('pan'); record('Mission configuration reset'); };
-    return <MissionContext.Provider value={{drones,tasks,zones,selectedDrone,setSelectedDrone,selectedTask,setSelectedTask,selectedZone,setSelectedZone,mode,setMode,log,addTask,updateTask,deleteTask,updateDrone,addZone,deleteZone,reset}}>{children}</MissionContext.Provider>;
+    return <MissionContext.Provider value={{drones,tasks,zones,plan,setPlanSnapshot,signature,margin,setMargin,selectedDrone,setSelectedDrone,selectedTask,setSelectedTask,selectedZone,setSelectedZone,mode,setMode,log,addTask,updateTask,deleteTask,updateDrone,addZone,deleteZone,reset}}>{children}</MissionContext.Provider>;
 }
 export const useMission = () => useContext(MissionContext);
 

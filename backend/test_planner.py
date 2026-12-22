@@ -31,7 +31,7 @@ class PlannerTests(unittest.TestCase):
             self.assertIn('sensor',' '.join(r['decisions'][0]['candidates'][0]['reasons']).lower())
     def test_cumulative(self):
         for mode in ('weighted','baseline'):
-            r=run([drone()],[task('A',200,'Urgent'),task('B',-200,'High'),task('C',200)],mode)
+            r=plan(PlanRequest(drones=[dict(drone(),x=200)],tasks=[task('A',400,'Urgent'),task('B',0,'High'),task('C',400,'Normal')],base_x=200,base_y=0),mode)
             self.assertEqual([d['drone_id'] for d in r['decisions']],['D','D',None])
             self.assertAlmostEqual(r['drones'][0]['total_m'],800)
             self.assertGreaterEqual(r['drones'][0]['remaining_pct'],15)
