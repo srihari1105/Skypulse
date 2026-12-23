@@ -4,16 +4,20 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from planner import PlanRequest, plan
 
-local_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+frontend_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://skypulse-frontend-theta.vercel.app",
+]
 configured_origins = [
-    origin.strip().rstrip("/") for origin in getenv("CORS_ORIGINS", "").split(",")
-    if origin.strip() and origin.strip() != "*"
+    origin for value in getenv("CORS_ORIGINS", "").split(",")
+    if (origin := value.strip().rstrip("/")) and origin != "*"
 ]
 
 app = FastAPI(title="SkyPulse", version="0.8.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=local_origins + configured_origins,
+    allow_origins=frontend_origins + configured_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -51,7 +51,7 @@ Changes to tasks, priorities, zones, battery or aircraft availability can trigge
 
 Planning requests contain drones, tasks, base coordinates, margin, reserve, obstacles and zones. Responses include waypoint sequences, per-candidate decisions, and planner runtime.
 
-The browser uses `VITE_API_URL` (also accepts `VITE_API_BASE_URL`) if supplied at build time. Localhost otherwise uses `http://127.0.0.1:8000`; a public build otherwise requests same-origin `/api`. For separate public services, use the existing backend URL and allow the frontend origin in the backend's comma-separated `CORS_ORIGINS`. See the [handover](docs/DEVELOPMENT-HANDOVER.md) for verification status.
+Production builds default `VITE_API_URL` to the [Render backend](https://skypulse-backend-g1fu.onrender.com) in `frontend/.env.production`. A Vercel environment variable of the same name overrides this at build time; remove or correct any stale override and redeploy if needed. Local `npm run dev` still defaults to `http://127.0.0.1:8000`. The backend allows the production Vercel origin and the two localhost development origins. Use `CORS_ORIGINS` only for additional, comma-separated origins.
 
 ## Measured results
 

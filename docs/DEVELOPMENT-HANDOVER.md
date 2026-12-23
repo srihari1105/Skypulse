@@ -23,7 +23,7 @@ All four had zero rolled-back safety ticks. The normal run returned every drone 
 
 ### Public release
 
-GitHub `origin/main` is linked to [the existing Vercel frontend](https://skypulse-frontend-theta.vercel.app). No deployment workflow or hosting files were changed. The previously deployed frontend called localhost; no existing public backend URL was discoverable from the repository or GitHub deployment metadata. The application now accepts `VITE_API_URL` (or `VITE_API_BASE_URL`) and otherwise uses same-origin `/api` on public hosts. If the existing backend runs separately, its real public URL and Vercel origin must be available to the existing deployment through its API URL and `CORS_ORIGINS` settings. Local browser results do not prove public connectivity.
+GitHub `origin/main` feeds the existing [Vercel frontend](https://skypulse-frontend-theta.vercel.app) and [Render backend](https://skypulse-backend-g1fu.onrender.com). Vite's production default is the Render origin (`frontend/.env.production`), and FastAPI explicitly allows the production Vercel origin alongside localhost. A Vercel `VITE_API_URL` override must match the Render origin; changing it requires a new frontend build. Production verification uses `GET /api/health` and a browser-origin preflight and `POST /api/plan/routes` against Render.
 
 Remaining limitations: in-memory sessions, simplified 2D energy and emergency stops, conservative route cells, bounded collision scheduling, and nondeterministic API timing. Public backend connectivity and submission are separate from the verified local release.
 

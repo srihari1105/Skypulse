@@ -1,12 +1,10 @@
-const environment = import.meta.env;
-
 export function apiBase(configured, hostname) {
-  if (configured?.trim()) return configured.trim().replace(/\/+$/, "").replace(/\/api$/, "");
+  if (configured?.trim()) return configured.trim().replace(/\/+$/, "").replace(/(?:\/api)+$/, "");
   return ["localhost", "127.0.0.1", "[::1]"].includes(hostname) ? "http://127.0.0.1:8000" : "";
 }
 
 export function apiUrl(path) {
-  const configured = environment?.VITE_API_URL || environment?.VITE_API_BASE_URL;
+  const configured = import.meta.env?.VITE_API_URL?.trim() || import.meta.env?.VITE_API_BASE_URL;
   return `${apiBase(configured, globalThis.location?.hostname)}/api/${path}`;
 }
 
